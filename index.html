@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sorteo Amigo Secreto</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        .animate-spin {
+            animation: spin 1s linear infinite;
+        }
+        .animate-bounce {
+            animation: bounce 1s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-red-500 via-pink-500 to-purple-600 p-4 flex items-center justify-center">
+    <div id="app" class="max-w-2xl w-full"></div>
+
+    <script>
+        const state = {
+            etapa: 'inicio',
+            participantes: [''],
+            asignaciones: {},
+            nombreBuscar: '',
+            amigoRevelado: null,
+            girando: false,
+            anguloRuleta: 0
+        };
+
+        function render() {
+            const app = document.getElementById('app');
+            
+            if (state.etapa === 'inicio') {
+                app.innerHTML = `
+                    <div class="bg-white rounded-3xl shadow-2xl p-8 transform transition-all">
+                        <div class="text-center mb-8">
+                            <svg class="w-16 h-16 mx-auto text-red-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"></path>
+                            </svg>
+                            <h1 class="text-4xl font-bold text-gray-800 mb-2">Amigo Secreto</h1>
+                            <p class="text-gray-600">Ingresa los nombres de todos los participantes</p>
+                        </div>
+                        
+                        <div class="space-y-3 mb-6 max-h-96 overflow-y-auto" id="participantes-list">
+                            ${state.participantes.map((nombre, index) => `
+                                <div class="flex gap-2">
+                                    <input
+                                        type="text"
+                                        value="${nombre}"
+                                        data-index="${index}"
+                                        onchange="actualizarParticipante(${index}, this.value)"
+                                        placeholder="Participante ${index + 1}"
+                                        class="flex-1 px-4 py-3 border-2 border-gray-200 rounded-xl focus:border-pink-500 focus:outline-none text-lg"
+                                    />
+                                    ${state.participantes.length > 1 ? `
+                                        <button
+                                            onclick="eliminarParticipante(${index})"
+                                            class="px-3 py-3 bg-red-100 text-red-600 rounded-xl hover:bg-red-200 transition"
+                                        >
+                                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                                            </svg>
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                        
+                        <div class="flex gap-3">
+                            <button
+                                onclick="agregarParticipante()"
+                                class="flex-1 px-6 py-4 bg-green-500 text-white rounded-xl font-semibold hover:bg-green-600 transition flex items-center justify-center gap-2"
+                            >
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
+                                </svg>
+                                Agregar participante
+                            </button>
+                            
+                            <button
+                                onclick="sortearAmigoSecreto()"
+                                class="flex-1 px-6 py-4 bg-gradient-to-r from-pink-500 to-purple-600 text-white rounded-xl font-semibold hover:from-pink-600 hover:to-purple-700 transition flex items-center justify-center gap-2"
+                            >
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
+                                </svg>
+                                Sortear
+                            </button>
+                        </div>
+                    </div>
+                `;
+            } else if (state.etapa === 'ruleta') {
+                app.innerHTML = `
+                    <div class="bg-white rounded-3xl shadow-2xl p-8 text-center">
+                        <h2 class="text-3xl font-bold text-gray-800 mb-8">¡Sorteando!</h2>
+                        
+                        <div class="relative w-64 h-64 mx-auto mb-8">
+                            <div
+                                id="ruleta"
+                                class="absolute inset-0 rounded-full border-8 border-pink-500 flex items-center justify-center bg-gradient-to-br from-red-400 to-pink-600"
+                                style="transform: rotate(${state.anguloRuleta}deg); transition: none;"
+                            >
+                                <svg class="w-24 h-24 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"></path>
+                                </svg>
+                            </div>
+                            <div class="absolute -top-8 left-1/2 transform -translate-x-1/2">
+                                <div class="w-0 h-0 border-l-8 border-r-8 border-t-8 border-l-transparent border-r-transparent border-t-yellow-500"></div>
+                            </div>
+                        </div>
+                        
+                        <div class="flex items-center justify-center gap-2 text-xl text-gray-600">
+                            <svg class="w-6 h-6 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path>
+                            </svg>
+                            <span>Mezclando nombres...</span>
+                        </div>
+                    </div>
+                `;
+            } else if (state.etapa === 'revelar') {
+                app.innerHTML = `
+                    <div class="bg-white rounded-3xl shadow-2xl p-8">
+                        <div class="text-center mb-8">
+                            <svg class="w-16 h-16 mx-auto text-purple-500 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
+                            </svg>
+                            <h2 class="text-3xl font-bold text-gray-800 mb-2">¡Sorteo Completado!</h2>
+                            <p class="text-gray-600">Cada participante puede descubrir su amigo secreto</p>
+                        </div>
+
+                        ${!state.amigoRevelado ? `
+                            <div class="space-y-4">
+                                <input
+                                    type="text"
+                                    id="nombre-buscar"
+                                    value="${state.nombreBuscar}"
+                                    oninput="state.nombreBuscar = this.value"
+                                    onkeypress="if(event.key === 'Enter') buscarAmigoSecreto()"
+                                    placeholder="Escribe tu nombre"
+                                    class="w-full px-6 py-4 border-2 border-gray-200 rounded-xl focus:border-purple-500 focus:outline-none text-lg"
+                                />
+                                
+                                <button
+                                    onclick="buscarAmigoSecreto()"
+                                    class="w-full px-6 py-4 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-xl font-semibold hover:from-purple-600 hover:to-pink-600 transition flex items-center justify-center gap-2"
+                                >
+                                    Revelar mi amigo secreto
+                                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"></path>
+                                    </svg>
+                                </button>
+                            </div>
+                        ` : `
+                            <div class="space-y-6">
+                                <div class="bg-gradient-to-r from-pink-100 to-purple-100 rounded-2xl p-8 text-center">
+                                    <p class="text-lg text-gray-700 mb-4">Tu amigo secreto es:</p>
+                                    <p class="text-4xl font-bold text-purple-600 mb-2">${state.amigoRevelado}</p>
+                                    <svg class="w-12 h-12 mx-auto text-pink-500 animate-bounce" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V5.5A2.5 2.5 0 109.5 8H12zm-7 4h14M5 12a2 2 0 110-4h14a2 2 0 110 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7"></path>
+                                    </svg>
+                                </div>
+
+                                <div class="flex gap-3">
+                                    <button
+                                        onclick="enviarWhatsApp()"
+                                        class="flex-1 px-6 py-4 bg-green-500 text-white rounded-xl font-semibold hover:bg-green-600 transition flex items-center justify-center gap-2"
+                                    >
+                                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8"></path>
+                                        </svg>
+                                        Enviar a WhatsApp
+                                    </button>
+                                    
+                                    <button
+                                        onclick="otroParticipante()"
+                                        class="flex-1 px-6 py-4 bg-gray-200 text-gray-700 rounded-xl font-semibold hover:bg-gray-300 transition"
+                                    >
+                                        Otro participante
+                                    </button>
+                                </div>
+                            </div>
+                        `}
+
+                        <button
+                            onclick="reiniciar()"
+                            class="w-full mt-6 px-6 py-3 bg-red-100 text-red-600 rounded-xl font-semibold hover:bg-red-200 transition"
+                        >
+                            Nuevo sorteo
+                        </button>
+                    </div>
+                `;
+            }
+        }
+
+        function agregarParticipante() {
+            state.participantes.push('');
+            render();
+        }
+
+        function eliminarParticipante(index) {
+            state.participantes = state.participantes.filter((_, i) => i !== index);
+            if (state.participantes.length === 0) {
+                state.participantes = [''];
+            }
+            render();
+        }
+
+        function actualizarParticipante(index, valor) {
+            state.participantes[index] = valor;
+        }
+
+        function sortearAmigoSecreto() {
+            const nombresValidos = state.participantes.filter(n => n.trim() !== '');
+            
+            if (nombresValidos.length < 2) {
+                alert('Necesitas al menos 2 participantes para el sorteo');
+                return;
+            }
+
+            state.girando = true;
+            state.etapa = 'ruleta';
+            render();
+            
+            const duracion = 3000;
+            const rotaciones = 5 + Math.random() * 3;
+            const anguloFinal = rotaciones * 360;
+            
+            let inicio = null;
+            function animar(timestamp) {
+                if (!inicio) inicio = timestamp;
+                const progreso = timestamp - inicio;
+                const porcentaje = Math.min(progreso / duracion, 1);
+                
+                const ease = 1 - Math.pow(1 - porcentaje, 3);
+                state.anguloRuleta = ease * anguloFinal;
+                
+                const ruleta = document.getElementById('ruleta');
+                if (ruleta) {
+                    ruleta.style.transform = `rotate(${state.anguloRuleta}deg)`;
+                }
+                
+                if (progreso < duracion) {
+                    requestAnimationFrame(animar);
+                } else {
+                    realizarSorteo(nombresValidos);
+                    setTimeout(() => {
+                        state.girando = false;
+                        state.etapa = 'revelar';
+                        render();
+                    }, 500);
+                }
+            }
+            
+            requestAnimationFrame(animar);
+        }
+
+        function realizarSorteo(nombres) {
+            const receptores = [...nombres];
+            const asignacionesNuevas = {};
+            
+            nombres.forEach((dador, index) => {
+                let posiblesReceptores = receptores.filter(r => r !== dador);
+                
+                if (posiblesReceptores.length === 0) {
+                    return realizarSorteo(nombres);
+                }
+                
+                if (receptores.length === 2) {
+                    const ultimoReceptor = receptores.find(r => r !== dador);
+                    asignacionesNuevas[dador] = ultimoReceptor;
+                    receptores.splice(receptores.indexOf(ultimoReceptor), 1);
+                } else {
+                    const indiceAleatorio = Math.floor(Math.random() * posiblesReceptores.length);
+                    const receptor = posiblesReceptores[indiceAleatorio];
+                    asignacionesNuevas[dador] = receptor;
+                    receptores.splice(receptores.indexOf(receptor), 1);
+                }
+            });
+            
+            state.asignaciones = asignacionesNuevas;
+        }
+
+        function buscarAmigoSecreto() {
+            const nombreLimpio = state.nombreBuscar.trim();
+            if (state.asignaciones[nombreLimpio]) {
+                state.amigoRevelado = state.asignaciones[nombreLimpio];
+                render();
+            } else {
+                alert('Nombre no encontrado. Verifica que esté escrito correctamente.');
+            }
+        }
+
+        function enviarWhatsApp() {
+            if (state.amigoRevelado) {
+                const mensaje = `🎁 ¡Hola! Tu primo secreto es: *${state.amigoRevelado}*`;
+                const url = `https://wa.me/?text=${encodeURIComponent(mensaje)}`;
+                window.open(url, '_blank');
+            }
+        }
+
+        function otroParticipante() {
+            state.nombreBuscar = '';
+            state.amigoRevelado = null;
+            render();
+        }
+
+        function reiniciar() {
+            state.etapa = 'inicio';
+            state.participantes = [''];
+            state.asignaciones = {};
+            state.nombreBuscar = '';
+            state.amigoRevelado = null;
+            state.anguloRuleta = 0;
+            render();
+        }
+
+        render();
+    </script>
+</body>
+</html>
